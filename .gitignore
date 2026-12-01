@@ -1,0 +1,8 @@
+.DS_Store
+.env
+.bob/
+couchdb/
+influxdb/
+README-orgin.md
+README-origin2.md
+README-origin3.md

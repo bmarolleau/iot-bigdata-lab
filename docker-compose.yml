@@ -1,7 +1,9 @@
-version: '3'
 services:
   nodered:
-    image: nodered/node-red
+    build:
+      context: .
+      dockerfile: Dockerfile.nodered
+    image: iot-lab-nodered
     container_name: nodered
     ports:
       - "1880:1880"
@@ -9,17 +11,17 @@ services:
       - nodered_data:/data
     networks:
       - mqtt-network
-  
+
   couchdb:
-    image: couchdb
+    image: couchdb:3
     container_name: couchdb
     ports:
       - "5984:5984"
     environment:
-      COUCHDB_USER: admin
-      COUCHDB_PASSWORD: password
+      COUCHDB_USER: ${COUCHDB_USER:-admin}
+      COUCHDB_PASSWORD: ${COUCHDB_PASSWORD:-password}
     volumes:
-      - ./couchdb/data:/opt/couchdb/data
+      - couchdb_data:/opt/couchdb/data
     networks:
       - mqtt-network
 
@@ -28,23 +30,38 @@ services:
     container_name: influxdb
     ports:
       - "8086:8086"
+    environment:
+      # First-start auto-setup (ignored if the volume already holds data).
+      # These values match flows_final.json (org "bigdata-org", bucket "iot").
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUXDB_USER:-admin}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUXDB_PASSWORD:-password123}
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUXDB_ORG:-bigdata-org}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUXDB_BUCKET:-iot}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUXDB_TOKEN:-iot-lab-token}
     volumes:
-      - ./influxdb/data:/var/lib/influxdb2
-      - ./influxdb/config:/etc/influxdb2
+      - influxdb_data:/var/lib/influxdb2
+      - influxdb_config:/etc/influxdb2
     networks:
       - mqtt-network
-  
+
   grafana:
     image: grafana/grafana
     container_name: grafana
     ports:
       - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
     networks:
       - mqtt-network
 
 volumes:
   nodered_data:
-  
+  couchdb_data:
+  influxdb_data:
+  influxdb_config:
+  grafana_data:
+
 networks:
   mqtt-network:
     driver: bridge

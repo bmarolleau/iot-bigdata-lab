@@ -1,0 +1,8 @@
+FROM nodered/node-red:latest
+
+# Pre-install the extra nodes used in the lab (Palette Manager not required)
+RUN npm install --no-audit --no-fund --omit=dev \
+    @flowfuse/node-red-dashboard \
+    node-red-contrib-influxdb \
+    node-red-contrib-cloudantplus \
+    node-red-node-random

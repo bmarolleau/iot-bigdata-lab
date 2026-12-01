@@ -2,8 +2,8 @@
   {
     "id": "inject-sensor",
     "type": "inject",
-    "z": "flow1",
-    "name": "Générer toutes les 10s",
+    "z": "f6f2187d.f17ca8",
+    "name": "Generate every 10s",
     "props": [],
     "repeat": "10",
     "crontab": "",
@@ -13,14 +13,18 @@
     "payloadType": "date",
     "x": 160,
     "y": 100,
-    "wires": [["function-random"]]
+    "wires": [
+      [
+        "function-random"
+      ]
+    ]
   },
   {
     "id": "function-random",
     "type": "function",
-    "z": "flow1",
-    "name": "Générer données aléatoires",
-    "func": "const temp = Math.floor(Math.random() * 10) + 20; // 20 à 29\nconst humidity = Math.floor(Math.random() * 30) + 50; // 50 à 79\nconst objectTemp = Math.floor(Math.random() * 10) + 20; // 20 à 29\n\nconst deviceId = \"device-001\"; // ID du capteur\nconst topic = \"sensors/\" + deviceId + \"/data\"; // Topic dynamique\n\nmsg.topic = topic;\nmsg.payload = {\n    deviceId: deviceId,\n    d: {\n        temp: temp,\n        humidity: humidity,\n        objectTemp: objectTemp\n    }\n};\n\nreturn msg;",
+    "z": "f6f2187d.f17ca8",
+    "name": "Generate random data",
+    "func": "const temp = Math.floor(Math.random() * 16) + 20; // 20 to 35\nconst humidity = Math.floor(Math.random() * 30) + 50; // 50 to 79\nconst objectTemp = Math.floor(Math.random() * 10) + 20; // 20 to 29\n\nmsg.payload = {\n    deviceId: \"machine-01\",\n    timestamp: new Date().toISOString(),\n    temp: temp,\n    humidity: humidity,\n    objectTemp: objectTemp\n};\n\nreturn msg;",
     "outputs": 1,
     "noerr": 0,
     "initialize": "",
@@ -28,13 +32,18 @@
     "libs": [],
     "x": 390,
     "y": 100,
-    "wires": [["debug-output", "mqtt-out"]]
+    "wires": [
+      [
+        "debug-output",
+        "mqtt-out"
+      ]
+    ]
   },
   {
     "id": "debug-output",
     "type": "debug",
-    "z": "flow1",
-    "name": "Voir les données",
+    "z": "f6f2187d.f17ca8",
+    "name": "View data",
     "active": true,
     "tosidebar": true,
     "console": false,
@@ -48,25 +57,25 @@
   {
     "id": "mqtt-out",
     "type": "mqtt out",
-    "z": "flow1",
-    "name": "Publier vers MQTT",
-    "topic": "",
-    "qos": "",
-    "retain": "",
-    "broker": "mqtt-broker-auth",
+    "z": "f6f2187d.f17ca8",
+    "name": "Publish to MQTT",
+    "topic": "iot/YOURNAME/telemetry",
+    "qos": "0",
+    "retain": "false",
+    "broker": "mqtt-broker-sim",
     "x": 610,
     "y": 140,
     "wires": []
   },
   {
-    "id": "mqtt-broker-auth",
+    "id": "mqtt-broker-sim",
     "type": "mqtt-broker",
-    "name": "MQTT avec Auth",
-    "broker": "mqtt.example.com",
+    "name": "test.mosquitto.org",
+    "broker": "test.mosquitto.org",
     "port": "1883",
     "clientid": "node-red-simulator",
     "usetls": false,
-    "compatmode": true,
+    "compatmode": false,
     "keepalive": "60",
     "cleansession": true,
     "birthTopic": "",
@@ -76,7 +85,6 @@
     "closePayload": "",
     "willTopic": "",
     "willQos": "0",
-    "willPayload": "",
-    "user": "ton_utilisateurpassword" 
+    "willPayload": ""
   }
 ]

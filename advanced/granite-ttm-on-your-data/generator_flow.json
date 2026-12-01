@@ -1,0 +1,105 @@
+[
+    {
+        "id": "sec9-tab",
+        "type": "tab",
+        "label": "Structured generator (advanced)",
+        "disabled": false,
+        "info": ""
+    },
+    {
+        "id": "sec9-comment",
+        "type": "comment",
+        "z": "sec9-tab",
+        "name": "Structured temperature generator (optional, advanced). Connect the function output to your MQTT publish node.",
+        "info": "Optional advanced exercise, see advanced/granite-ttm-on-your-data/README.md.\n\nThe 1 s inject is DISABLED by default. Enable it for ~17 minutes to collect ~1000 points. 'Start fault' makes the temperature drift upwards; 'Reset' restarts the series.",
+        "x": 330,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "sec9-tick",
+        "type": "inject",
+        "z": "sec9-tab",
+        "name": "Structured 1 s (disabled)",
+        "props": [],
+        "repeat": "1",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "1",
+        "topic": "",
+        "d": true,
+        "x": 190,
+        "y": 160,
+        "wires": [
+            [
+                "sec9-gen"
+            ]
+        ]
+    },
+    {
+        "id": "sec9-fault",
+        "type": "inject",
+        "z": "sec9-tab",
+        "name": "Start fault (drift)",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "fault",
+        "x": 170,
+        "y": 220,
+        "wires": [
+            [
+                "sec9-gen"
+            ]
+        ]
+    },
+    {
+        "id": "sec9-reset",
+        "type": "inject",
+        "z": "sec9-tab",
+        "name": "Reset series",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "reset",
+        "x": 150,
+        "y": 280,
+        "wires": [
+            [
+                "sec9-gen"
+            ]
+        ]
+    },
+    {
+        "id": "sec9-gen",
+        "type": "function",
+        "z": "sec9-tab",
+        "name": "Structured temperature generator",
+        "func": "// Structured temperature generator (advanced exercise).\n// temp = BASE + AMPLITUDE*sin(2*pi*n/PERIOD) + noise + optional drift (fault).\n// Same signal as backfill_influx.py.\nconst PERIOD = 96;      // samples per cycle (= forecast horizon of the 512-96 TTM model)\nconst BASE = 30;        // degC\nconst AMPLITUDE = 5;    // degC\nconst NOISE_SD = 0.5;   // degC\nconst DRIFT = 0.04;     // degC added per sample once the fault has started\n\n// Control messages from the two inject buttons\nif (msg.topic === \"reset\") {\n    flow.set(\"sec9_n\", 0);\n    flow.set(\"sec9_faultStart\", null);\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"reset\" });\n    return null;\n}\nif (msg.topic === \"fault\") {\n    flow.set(\"sec9_faultStart\", flow.get(\"sec9_n\") || 0);\n    node.status({ fill: \"red\", shape: \"dot\", text: \"fault started\" });\n    return null;\n}\n\nconst n = flow.get(\"sec9_n\") || 0;\nflow.set(\"sec9_n\", n + 1);\n\nconst faultStart = flow.get(\"sec9_faultStart\");\nconst faulty = faultStart !== null && faultStart !== undefined;\nconst drift = faulty ? DRIFT * (n - faultStart) : 0;\n\n// Gaussian noise (Box-Muller)\nconst gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());\n\nconst temp = BASE + AMPLITUDE * Math.sin(2 * Math.PI * n / PERIOD) + NOISE_SD * gauss() + drift;\nconst humidity = 60 + 8 * Math.cos(2 * Math.PI * n / PERIOD) + gauss();\nconst objectTemp = temp - 6 + 0.3 * gauss();\n\nmsg.payload = {\n    deviceId: \"machine-forecast\",\n    timestamp: new Date().toISOString(),\n    temp: Math.round(temp * 1000) / 1000,\n    humidity: Math.round(humidity * 1000) / 1000,\n    objectTemp: Math.round(objectTemp * 1000) / 1000\n};\n\nnode.status({ fill: faulty ? \"red\" : \"green\", shape: \"dot\", text: \"n=\" + n + (faulty ? \" (fault)\" : \"\") });\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 460,
+        "y": 220,
+        "wires": [
+            []
+        ]
+    }
+]
