@@ -1,467 +1,1062 @@
 # IoT Lab with Node-RED
 
-Welcome to this lab which is part of the Big Data module. 
+Welcome to this practical lab in the **Big Data and IoT** module. You will build an end-to-end IoT data pipeline: simulated sensors publish measurements through MQTT, Node-RED processes the incoming events, databases store the data, and dashboards visualize it. An optional last section introduces time-series forecasting with IBM Granite.
 
-## Introduction – Lab Scenario
+The lab uses an industrial equipment-monitoring scenario. Imagine that you are monitoring a machine in a factory and want to detect abnormal operating conditions before they lead to a failure.
 
-You are an IoT engineer tasked with setting up a prototype to:
-- Collect simulated sensor data via Node-RED and MQTT
-- Store measurements in a time-series database (**InfluxDB**) and/or a NoSQL document store database (**CouchDB**)
-- Create your first IoT application with condition-based rules.
-- Create a dashboard to visualize this data in real time from Node-RED and from Grafana. 
-- Use machine learning and generative AI to create your first predictive models from a time series dataset. 
+![alt text](images/image-iiot.png)
+> **Note:** this lab was reviewed and reworked with [IBM Bob](https://bob.ibm.com/), IBM's AI software development partner. 
 
-The lab recommends a local installation of each component in containers (podman/docker) , but Cloud alternatives are also possible and presented in this guide. 
+## 1. Scenario, objectives and architecture
 
-### Learning Tasks
+### Scenario
 
-- Install and use Node-RED locally (**use of Docker or podman recommended**) or in Cloud mode.
-- Create a virtual sensor and transmit its data via MQTT.
-- Store IoT data in InfluxDB (time series).
-- Store enriched events in CouchDB (JSON documents).
-- Set up a real-time dashboard with Node-RED Dashboard.
-- Explore Grafana for advanced visualization.
-- Use your first LLM for timeseries prediction.
+You are an IoT engineer building a prototype to monitor an industrial machine. The virtual machine exposes three measurements:
 
----
+- `temp`: machine temperature, in °C
+- `humidity`: ambient humidity, in %
+- `objectTemp`: surface/object temperature, in °C
 
-## Step 1 – Install and Start Node-RED
+The prototype will:
 
-Node-RED (https://nodered.org/) is a flow-based programming tool, originally developed by the IBM Emerging Technology Services team in early 2013 and now a part of JS Foundation.
-Traditional development can be very technical, but Node-RED enables you to concentrate on the logic of your workflow and allows fast prototyping.
-Node-RED consists of a Node.js-based runtime with a flow editor accessed through a web browser. Within the browser, you create your application by dragging nodes from a customizable palette into a workspace and start to wire them together. With a single click, the application is deployed back to its runtime.
+1. Generate simulated sensor measurements with Node-RED.
+2. Publish and subscribe to the measurements using MQTT.
+3. Process incoming events and apply condition-based rules.
+4. Store measurements in InfluxDB, a time-series database.
+5. Store enriched events and alerts in CouchDB, a document-oriented NoSQL database.
+6. Display live measurements in a Node-RED dashboard and historical data in Grafana.
+7. Optionally, discover time-series forecasting with IBM Granite Time Series (TTM).
 
-### Local Method (Recommended)
+What you must deliver at the end is described in *Final deliverable* below.
 
-**Option 1: Installation via Docker / Podman (Recommended)**
+### Learning objectives
 
-###### Choose one of the following container platforms:
-- Docker
+By the end of the lab, you should be able to:
 
-    - Docker Desktop (macOS/Windows): [Download here](https://www.docker.com/products/docker-desktop/)
-    - Docker Engine (Linux): [Installation guide](https://docs.docker.com/engine/install/)
-    
-- Podman (Alternative to Docker)
-    - Podman Desktop (macOS/Windows): [Download here](https://podman-desktop.io/)
-    - Podman CLI (Linux): [Installation guide](https://podman.io/docs/installation)
-    - podman-compose: `pip install podman-compose`
+- Explain the MQTT publish/subscribe model, topics and Quality of Service (QoS).
+- Build a simple event-driven flow in Node-RED.
+- Explain the difference between document-oriented storage and time-series storage.
+- Select an appropriate database for measurements versus enriched events.
+- Apply simple data validation and threshold-based alerting.
+- Build a real-time dashboard and query historical time-series data.
 
-```bash
-docker run -it -p 1880:1880 -v node_red_data:/data --name mynodered nodered/node-red
+
+### Final deliverable: your IoT prototype
+
+By the end of the lab, the steps above should form one small end-to-end application. Your prototype must:
+
+1. Simulate an industrial machine with at least three measurements and publish them through MQTT (Section 3).
+2. Subscribe to the telemetry in Node-RED, then process the incoming messages. Basic validation of the data is a recommended extra (Section 8.1).
+3. Store time-series measurements in InfluxDB (Section 5).
+4. Implement at least one condition-based rule and store the resulting alert documents in CouchDB (Sections 4 and 6).
+5. Display the live data in a Node-RED dashboard (Section 6).
+
+Optional extensions:
+
+- A Grafana dashboard, or a short explanation of how you would use one for historical analysis (Section 7).
+- An introduction to time-series forecasting with IBM Granite TTM, using IBM's workshop (Section 9).
+
+**What to submit:**
+
+- A screenshot of the live dashboard, and a screenshot or example query showing your data in InfluxDB.
+- Your exported Node-RED flow (`.json`). Remove any password, API key or token before submitting.
+- If you did the forecasting extension: your answers to the questions of Section 9.5.
+
+### Architecture
+
+```mermaid
+flowchart TB
+    S["Virtual industrial machine<br/>Temperature · Humidity · Object temperature"]
+    M["MQTT broker<br/>Publish / Subscribe"]
+    N["Node-RED<br/>Ingestion · Validation · Enrichment · Rules"]
+    I[("InfluxDB<br/>Time-series measurements")]
+    C[("CouchDB<br/>Enriched events and alerts")]
+    D["Node-RED Dashboard<br/>Live monitoring and interaction"]
+    G["Grafana<br/>Historical analysis"]
+    T["Historical dataset"]
+    F["Granite TTM (optional)<br/>Time-series forecasting"]
+
+    S -->|Telemetry| M
+    M -->|Subscribe| N
+    N -->|Measurements| I
+    N -->|Events and alerts| C
+    N --> D
+    I --> G
+    I --> T
+    T --> F
 ```
 
-Note that it is possible to use a `docker-compose` file to get all the necessary components to run on your local machine.
-In that case, stop the previous Node-RED container and use the following command (`docker-compose` or `podman-compose`): 
+### Why use two databases?
+
+The lab deliberately uses **polyglot persistence**: different storage systems for different data needs.
+
+| Requirement | InfluxDB | CouchDB |
+|---|---|---|
+| Data model | Time-series measurements | JSON documents |
+| Typical content | Temperature, humidity, timestamp, sensor tags | Complete event, machine metadata, alert status and context |
+| Typical questions | How did temperature evolve? What was the five-minute average? | Which alerts were generated? What information belongs to this event? |
+| Main strength in this lab | Time-based queries and aggregations | Flexible document storage and retrieval |
+
+You will store the sensor measurements in InfluxDB and enriched events/alerts in CouchDB. The same incoming MQTT message can be routed to both databases, but it should be shaped appropriately for each one.
+
+### Estimated duration and priority
+
+| Section | Activity | Suggested time | Priority |
+|---|---|---:|---|
+| 2 | Start the environment and Node-RED | 15 min | Mandatory |
+| 3 | Virtual sensor and MQTT | 15 min | Mandatory |
+| 4 | CouchDB event storage | 15 min | Mandatory |
+| 5 | InfluxDB time-series storage | 15 min | Mandatory |
+| 6 | Threshold rules and Node-RED dashboard | 15 min | Mandatory |
+| 7 | Grafana | 15 min | Extension (recommended) |
+| 8 | Data quality and scale exercises | 20 min | Extension |
+| 9 | Introduction to forecasting with Granite TTM | 15–20 minutes for this section, plus the time required to complete IBM's workshop | Optional |
+
+The times are estimates and depend on your computer, network and prior experience.
+
+### Prerequisites
+
+- Basic familiarity with JSON and JavaScript.
+- Basic command-line skills.
+- Basic understanding of IP addresses, ports and client/server communication.
+- Docker Compose or Podman Compose recommended.
+- A modern web browser.
+
+## 2. Start the environment and Node-RED
+
+[Node-RED](https://nodered.org/) is a flow-based programming tool. It provides a browser-based editor in which you connect nodes to build event-driven applications. The Node-RED runtime is based on Node.js.
+
+### Recommended: use the supplied Compose environment
+
+Using a single Compose project is the easiest way to run the local components with a consistent network configuration.
+
+Choose one container platform:
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) or [Docker Engine](https://docs.docker.com/engine/install/)
+- [Podman Desktop](https://podman-desktop.io/) or [Podman](https://podman.io/docs/installation), with `podman-compose` if needed
+
+Clone the lab repository and start the services:
+
 ```bash
 git clone https://github.com/bmarolleau/iot-bigdata-lab
-docker-compose  up -d
+cd iot-bigdata-lab
+docker compose up -d
 ```
 
-**Option 2: Native Installation (requires Node.js)**
+If your installation uses the standalone `docker-compose` command, use:
+
 ```bash
-# Install Node.js LTS from https://nodejs.org/en/download/
+docker-compose up -d
+```
+
+For Podman Compose, use the equivalent `podman-compose up -d` command.
+
+The supplied Compose configuration starts the lab services and configures the InfluxDB organization `bigdata-org`, bucket `iot` and lab token `iot-lab-token`. It also builds a Node-RED image with the additional nodes used in the lab.
+
+Open the interfaces:
+
+| Service | Local URL |
+|---|---|
+| Node-RED | http://localhost:1880 |
+| CouchDB Fauxton | http://localhost:5984/_utils |
+| InfluxDB | http://localhost:8086 |
+| Grafana | http://localhost:3000 |
+
+Inside the Compose network, containers can reach each other using service names, for example `http://couchdb:5984` and `http://influxdb:8086`. **Do not use these service names from your host browser**; use `localhost` and the published port instead.
+
+The Compose configuration uses lab credentials and tokens. They are for this exercise only. Never reuse them in a real deployment.
+
+Notes:
+
+- The Node-RED image is built from `Dockerfile.nodered` and includes `@flowfuse/node-red-dashboard`, `node-red-contrib-influxdb`, `node-red-contrib-cloudantplus` and `node-red-node-random`.
+- The `.env.example` file documents the environment variables. Copy it to `.env` if you need to customize the local configuration.
+- Data is kept in named volumes.
+- `docker compose down` stops and removes the containers but normally preserves named volumes.
+- `docker compose down -v` also deletes the volumes and **permanently removes the lab data**.
+- The CouchDB database `iotdb` must be created manually in Fauxton unless your supplied Compose setup has been extended to create it.
+
+Useful commands:
+
+```bash
+# List services and their status
+docker compose ps
+
+# Follow logs from all services
+docker compose logs -f
+
+# Follow logs from one service
+docker compose logs -f nodered
+
+# Stop the environment
+docker compose down
+```
+
+If a service does not start, check its logs and verify that the required ports are not already in use.
+
+### Alternative: run Node-RED alone
+
+If you are not using the supplied Compose environment, you can start Node-RED in a container:
+
+```bash
+docker run -it -p 1880:1880 \
+  -v node_red_data:/data \
+  --name mynodered \
+  nodered/node-red
+```
+
+Then open http://localhost:1880.
+
+Alternatively, install Node.js LTS from [nodejs.org](https://nodejs.org/en/download/) and install Node-RED:
+
+```bash
 node -v
 npm -v
-# Install Node-RED
-npm install -g --unsafe-perm node-red
-# Start Node-RED
+npm install -g node-red
 node-red
 ```
-Interface: http://localhost:1880
 
-**Option 3: Cloud wiht NodeRED aa a service (fun but not recommended in the lab)**
-Create a free account on FlowFuse
-__ 1.	Go to https://flowfuse.com/  and click on “GET STARTED FOR FREE” 
-__ 2.	Fill in the Account Creation form. Use the appropriate email and personal information.
-__3. Create a Node-RED instance and click “Open Editor”.
+### Cloud alternative
 
-![node-red_flowfuse1](./images/image.png)
+You may use [FlowFuse](https://flowfuse.com/) to create a hosted Node-RED instance. Cloud deployments are optional and are not the recommended path for this lab, because the databases and networking must also be configured and reachable from the hosted instance.
 
+![FlowFuse Node-RED instance](./images/image.png)
 
-## Step 2 – Create a Virtual Sensor in Node-RED
+## 3. Create a virtual sensor and communicate with MQTT
 
-1. Open the Node-RED interface.
-2. Creation of an IoT Device simulator
+### 3.1 Create a virtual sensor
 
-- Add an inject, a function, and a debug or mqtt-out node.
-- From left panel, drag and drop nodes to the workspace
-•	Choose the Input node mqtt out  
-•	Add an inject node output debug node , function node
-•	Link them as shown below:
+1. Open the Node-RED editor.
+2. Drag an **Inject** node, a **Function** node and a **Debug** node onto the workspace.
+3. Connect them in this order: Inject → Function → Debug.
 
-![alt text](./images/image-1.png)
+   ![Inject, function and debug nodes](./images/image-1.png)
+4. Configure the Inject node to repeat every five seconds. Keep the button enabled so that you can also trigger a message manually.
 
+   <img src="./images/image-2.png" alt="inject interval" width="300"/>
+5. Configure the Function node with the following code:
 
-3. Configure inject to repeat every 5 seconds.
-<!--![alt text](./images/image-2.png)-->
-<img src="./images/image-2.png" alt="inject interval" width="300"/>
+   <img src="./images/image-3.png" alt="function" width="400"/>
 
-4. Configure the function node:
-
-<img src="./images/image-3.png" alt="function" width="400"/>
-
-<!--![alt text](./images/image-3.png)-->
+   *The screenshot shows an older payload structure (`msg.payload.d.*`) and topic. Use the code below: it is the schema used by all the supplied flows.*
 
 ```javascript
-msg.payload = { d: { temp: 28, humidity: 79, objectTemp: 24 } };
+msg.payload = {
+    deviceId: "machine-01",
+    timestamp: new Date().toISOString(),
+    temp: 28,
+    humidity: 79,
+    objectTemp: 24
+};
+
 return msg;
 ```
 
-5. Configure the MQTT node as shown: 
-`Topic  "iot-2/cmd/YOURNAME/fmt/json" `
-where YOURNAME is a unique identifier, your name for example.
-![alt text](./images/image-4.png)
+6. Deploy the flow and inspect the Debug panel.
 
-6. Edit the MQTT Server part:
-`Server: test.mosquitto.org`   
-`Port: 1883`
+The timestamp and device identifier are included from the beginning so that you can distinguish devices and reason about event time. The three sensor values are initially fixed; you will randomize them later.
 
-7. Deploy and check in the Debug panel on the right side while you are playing with the sensor simulator. Every 5 seconds or each time you push the “Inject node” button, your node-red simulator is injecting and publishing a message to the MQTT broker.
+### 3.2 Publish measurements using MQTT
 
-![alt text](./images/image-5.png)
+MQTT is a lightweight messaging protocol based on a **publish/subscribe** model. A publisher sends a message to a topic on a broker. Subscribers receive messages for topics to which they have subscribed. Publishers and subscribers do not need to know each other directly.
 
-8. IoT Application & MQTT Subscription:
-8.1 Now import a new flow (flow1.json). A flow can be exported & imported using JSON file. [Flow1.json](./flow1.json)
-8.2 Select all content and copy it (Ctrl-A, Ctrl-C)
-8.2 Click on the top right button near Deploy. Select Import, Clipboard & copy/paste the content of the JSON file in Current flow.
+Add an **MQTT Out** node and connect it to the Function node.
 
-![alt text](./images/image-6.png)
+For this lab, use the following topic convention:
 
-8.3 Click on workspace to paste imported nodes. 
-Check and adapt the mqtt In node settings (topic, mqtt settings).
-Double click on the node, edit the topic and subscribe to the previously used topic
-
-![alt text](./images/image-7.png)
-
-8.3 Click Deploy to deploy the new Flow. 
-Modify the Device Temperature & check the Debug logs.
-
-![alt text](./images/image-8.png)
-
-**Additional Exercise**
-Generate a random temperature between 20 and 35°C. and observe results in the Debug Panel. Use [simulator_flow1.json](./simulator_flow1.json)
-
-
-## Step 3 – Store IoT Data in CouchDB
-
-### Install CouchDB
-**Local Installation (recommended)**
-```bash
-docker run -d -p 5984:5984 -e COUCHDB_USER=admin -e COUCHDB_PASSWORD=password  --name couchdb couchdb
+```text
+iot/YOURNAME/telemetry
 ```
-Interface Fauxton: http://localhost:5984/_utils
 
-Create a database iotdb, and directly go to section *Node-RED Connection to CouchDB*
+Replace `YOURNAME` with a short unique identifier. Use the same topic in the subscriber flow.
 
-**Cloud Installation**
+![MQTT out node configuration](./images/image-4.png)
 
-If you can't install CouchDB locally, it is possible to consume the service in the Cloud. IBM Cloud offers an enterprise version of CouchDB called Cloudant. Here are the steps to create an instance in the cloud. 
-As a student or academic teacher, **IBM SkillsBuild** gives you access to many IBM Products and cool products in **SaaS** mode like **watxon** and **watsonx** AI services, Kubernetes services, Data services...
+Configure the broker:
 
-1)	Register with IBM SkillsBuild. Use your academic email address as an IBM ID whenever possible:  [Instructions](https://github.com/academic-initiative/documentation/blob/main/academic-initiative/how-to/How-to-register-with-the-IBM-Academic-Initiative/readme.md) 
+- Server: `test.mosquitto.org`
+- Port: `1883`
+- Connection: unencrypted MQTT for this introductory exercise
 
-2)	Create an IBM Cloud Account: [Instructions](https://github.com/academic-initiative/documentation/blob/main/academic-initiative/how-to/How-to-create-an-IBM-Cloud-account/readme.md)
-3)	Request an IBM Cloud Feature Code: [Instructions](https://github.com/academic-initiative/documentation/tree/main/academic-initiative/how-to/How-to-request-and-IBM-Cloud-Feature-Code)
-4) Apply an IBM Cloud Feature Code: [Instructions](https://github.com/academic-initiative/documentation/tree/main/academic-initiative/how-to/How-to-apply-an-IBM-Cloud-Feature-Code)
-5) Create your CouchDB service
-5.1 First, create a Cloudant service running in a Cloud to store your IoT data. Browse the catalog and instanciate a Cloudant service 
+> **Public broker warning:** `test.mosquitto.org` is a public educational broker. Other users may publish to or subscribe to topics. Use a unique topic and never publish personal, confidential or sensitive information. This is not a production configuration.
 
- ![alt text](./images/image-18.png)
+Deploy the flow. Check the Debug panel and verify that messages are published every five seconds.
 
-5.2 Use the default values and select the Lite (Free) plan a shown below. Push the Create button. 
+![Debug panel showing published messages](./images/image-5.png)
 
-5.3 Go to the “Resource List” page, click on your service
+### 3.3 Subscribe to the measurements
 
-![alt text](./images/image-19.png)
+1. Import [`flow1.json`](./flow1.json) into Node-RED: menu → Import → select or paste the flow JSON.
 
-5.4 Service Credentials, New Credential
+   ![Import flow](./images/image-6.png)
+2. Place the imported nodes on the workspace.
+3. Open the MQTT In node.
+4. Configure it to use the same broker and topic:
 
-![alt text](./images/image-20.png)
-
-5.5 Note your credentials (apikey,url) for later
-
-![alt text](./images/image-21.png)
-
-### Node-RED Connection to CouchDB
-1. Install node-red-node-couchdb
-
-We’ll need to interact with Cloudant from Node-RED. To do so, the easiest way is to install a cloudant Node-RED node. 
-
-1.1 Go to the top right menu, click **Manage Palette**
-
-1.2 Search and install `node-red-contrib-cloudantplus`  as shown below. 
-
-Click the install button. This install should take a few seconds and you’ll be notified once done. 
-
-![alt text](./images/image-22.png)
-
-2. Add a couchdb out node. 
-Add a couchdb/Cloudant Node  (`Cloudant OUT` node in the Storage Category) & link it to the temp function node 
-
-![alt text](./images/image-23.png)
-
-![alt text](./images/image-24.png)
-
-3. Configure the node to connect to your database by double clicking on the cloudant node (ensure you use a `cloudant out` node)
-
-<!--![alt text](./images/image-26.png)-->
-<img src="./images/image-26.png" alt="cloudant out" width="400"/>
-
-a_ : If using Cloudant db on IBM Cloud: use your service credentials obtained on the Cloudant servicen (API key, user password)
-
-<img src="./images/image-25.png" alt="cloudant out" width="400"/>
-
-b_ if using local Couchdb, please enter the connection information as shown below
-
-<img src="./images/image-41.png" alt="cloudant out" width="400"/>
-
-There are several ways to connect your NodeRED and the CouchDB containers together (podman network etc.). In this example, we use the IP address of the pod, obtained by running this simple command: 
-```bash
-podman inspect --format='{{.NetworkSettings.IPAddress}}' <containerName>
+```text
+iot/YOURNAME/telemetry
 ```
-where containterName here is `couchdb`. Set the `Host` property to http://<IP>:5984  where `<IP>`is the result of the command above. 
-Note that if your container setting is okay (podman-compose) you should be able to use a hostname instead. In that case, the `Host`field above should be: `https://couchdb:5984`
 
-<img src="./images/image-42.png" alt="cloudant out" width="400"/> 
+![MQTT in node settings](./images/image-7.png)
 
-4. Validate the configuration and deploy your flow:
+5. Connect the MQTT In node to a Debug node if the imported flow does not already do so.
+6. Deploy the flow.
+7. Change a sensor value in the publisher and verify that the subscriber receives the new value.
 
-<img src="./images/image-27.png" alt="cloudant out" width="400"/> 
+   ![Subscriber debug output](./images/image-8.png)
+
+The imported flow also contains a `temp` function and a `temp thresh` switch that classify each temperature as safe or critical. You will examine and extend this rule in Section 6.1.
+
+You have now created a simple MQTT publisher/subscriber application.
+
+### 3.4 MQTT questions
+
+Answer these questions in your lab notes:
+
+1. What is the role of the MQTT broker?
+2. Can several subscribers receive messages published to the same topic?
+3. What is the difference between a publisher and a subscriber?
+4. What happens if a subscriber is disconnected when a message is published? Does the answer depend on the QoS and session configuration?
+5. What is the purpose of an MQTT topic?
+6. What is the difference between QoS 0 and QoS 1? What trade-off does each make?
+
+### Additional exercise: random sensor values
+
+Generate a random temperature between 20 and 35 °C. You can use the provided [`simulator_flow1.json`](./simulator_flow1.json), or modify the Function node yourself.
+
+For example, replace the fixed temperature with:
+
+```javascript
+const temp = 20 + Math.random() * 15;
+```
+
+Extend the simulator so that humidity and object temperature also vary within plausible ranges. Keep the timestamp and device identifier in every message.
+
+## 4. Store enriched events in CouchDB
+
+### 4.1 Why CouchDB?
+
+[CouchDB](https://couchdb.apache.org/) is a document-oriented NoSQL database. It stores records as JSON documents and is suitable for flexible, semi-structured information.
+
+In this lab, CouchDB will store **enriched events and alerts**, rather than being the primary store for high-frequency time-series measurements.
+
+An example event document could look like this:
+
+```json
+{
+  "type": "temperature_alert",
+  "deviceId": "machine-01",
+  "location": "factory-zone-a",
+  "timestamp": "2026-12-01T10:00:00.000Z",
+  "measurements": {
+    "temp": 42.5,
+    "humidity": 79,
+    "objectTemp": 31
+  },
+  "threshold": 40,
+  "severity": "warning",
+  "status": "open"
+}
+```
+
+The additional fields provide context that is useful when investigating an alert.
+
+### 4.2 Install and configure CouchDB
+
+If you are using the supplied Compose environment, open Fauxton:
+
+http://localhost:5984/_utils
+
+Create a database named:
+
+```text
+iotdb
+```
+
+If you are running CouchDB separately, start a local container:
+
+```bash
+docker run -d \
+  -p 5984:5984 \
+  -e COUCHDB_USER=admin \
+  -e COUCHDB_PASSWORD=password \
+  --name couchdb \
+  couchdb:3
+```
+
+Open http://localhost:5984/_utils and log in using the credentials configured above. These credentials are for local teaching use only.
+
+### Cloud alternative: IBM Cloudant (instead of local CouchDB)
+
+If you cannot run CouchDB locally, you can use **IBM Cloudant**, IBM's managed document database with a CouchDB-compatible API. This is an alternative deployment: the recommended/default lab setup remains the local Docker/Podman Compose environment described in Section 2. You do not need Cloudant if you are using the local CouchDB container.
+
+The original lab route uses IBM SkillsBuild academic access and an IBM Cloud Feature Code. Eligibility and the available plans depend on your institution and IBM's current offer; follow the current IBM instructions if a step or screen has changed.
+
+#### A. Obtain academic access and create an IBM Cloud account
+
+1. **Register with IBM SkillsBuild Technology Access.** Students and academic staff should use an institution-issued academic email address where possible. Follow the [IBM SkillsBuild / Academic Initiative registration instructions](https://github.com/academic-initiative/documentation/blob/main/academic-initiative/how-to/How-to-register-with-the-IBM-Academic-Initiative/readme.md). The entry point is [IBM Academic](https://ibm.com/academic).
+2. **Create an IBM Cloud account.** Follow the [IBM Cloud account creation instructions](https://github.com/academic-initiative/documentation/blob/main/academic-initiative/how-to/How-to-create-an-IBM-Cloud-account/readme.md). If the academic offer requires a Feature Code, use the registration option for a code during account creation.
+3. **Request an IBM Cloud Feature Code** through [IBM SkillsBuild Technology Access](https://github.com/academic-initiative/documentation/blob/main/academic-initiative/how-to/How-to-request-and-IBM-Cloud-Feature-Code/readme.md). The code may be displayed in the portal and/or sent by email, depending on the current process.
+4. **Apply the Feature Code** to your IBM Cloud account using the [Feature Code application instructions](https://github.com/academic-initiative/documentation/tree/main/academic-initiative/how-to/How-to-apply-an-IBM-Cloud-Feature-Code).
+
+> **Billing caution:** Read the account and plan details carefully. Do not add a payment card or switch to a paid account unless you understand and intend to accept the billing terms. Academic access and promotional codes are subject to IBM eligibility and conditions.
+
+#### B. Create a Cloudant service instance
+
+1. Sign in to the [IBM Cloud console](https://cloud.ibm.com/).
+2. Open the **Catalog**, search for **Cloudant**, and select the Cloudant service. You can also start from the [Cloudant catalog page](https://cloud.ibm.com/catalog/services/cloudant).
+
+   ![Cloudant in the IBM Cloud catalog](./images/image-18.png)
+3. Select the region, resource group, service name and authentication option requested by the current creation form. Use the defaults where appropriate for the lab.
+4. Select the **Lite (Free)** plan if it is offered to your account and is suitable for the exercise. Plan names, eligibility, quotas and availability can change; check the current catalog and pricing before creating the instance.
+5. Click **Create** and wait until the service instance is active.
+6. Open the instance from **Resource List**. Go to **Service credentials** and choose **New credential**. Create a credential with a role appropriate for this lab.
+
+   ![Resource List](./images/image-19.png)
+
+   ![New credential](./images/image-20.png)
+7. Record the generated service credential's **`url`** and **`apikey`**. Keep them private. The `url` is an HTTPS endpoint. Depending on the authentication option selected for the instance, credentials may also include legacy `username` and `password` fields. Only use those fields if legacy authentication is enabled and your Node-RED node is configured for it.
+
+   ![Service credentials](./images/image-21.png)
+
+For current IBM instructions, see [Getting started with Cloudant](https://cloud.ibm.com/docs/Cloudant?topic=Cloudant-getting-started-with-cloudant) and [locating service credentials](https://cloud.ibm.com/docs/cloudant-gen2?topic=cloudant-gen2-locating-your-service-credentials). Do not publish API keys, passwords, or credential screenshots in your repository or lab report.
+
+#### C. Prepare the database
+
+Open the Cloudant service dashboard and create a database named `iotdb` if it does not already exist. This is the database name used in the Node-RED flow below.
+
+### 4.3 Connect Node-RED to CouchDB / Cloudant
+
+The supplied Compose-based Node-RED image already includes `node-red-contrib-cloudantplus`. If you are running Node-RED without the supplied image, install the node package manually:
+
+1. Open the Node-RED menu (top-right).
+2. Select **Manage palette**.
+3. Search for `node-red-contrib-cloudantplus` and install it.
+
+   ![Install node-red-contrib-cloudantplus](./images/image-22.png)
+4. In the **Storage** category, add a **Cloudant OUT** node. Connect it to the Function node that prepares the JSON document.
+
+   ![Cloudant out node](./images/image-23.png)
+
+   ![Cloudant out node connected](./images/image-24.png)
+5. Double-click the Cloudant OUT node to configure its connection and target database (`iotdb`).
+
+   <img src="./images/image-26.png" alt="cloudant out" width="400"/>
+
+Choose the connection settings that match your deployment:
+
+- **IBM Cloudant:** Use the HTTPS service URL from the Cloudant service credentials. Configure authentication using the method supported by the installed `node-red-contrib-cloudantplus` version. If the node requests legacy username/password authentication, the Cloudant instance must have legacy credentials enabled and you must use the generated `username` and `password`. If the node explicitly supports IAM/API-key authentication, use the generated `apikey` in the field documented by that node. Do not assume that an API key can be pasted into a password field.
+
+  <img src="./images/image-25.png" alt="cloudant credentials" width="400"/>
+- **Local CouchDB in the supplied Compose network:** use `http://couchdb:5984` as the host and the local CouchDB username/password configured by your Compose environment. The hostname `couchdb` works from another container on the same Compose network.
+
+  <img src="./images/image-41.png" alt="local CouchDB configuration" width="400"/>
+- **Local CouchDB in a separate container:** use an address reachable from the Node-RED container. The original lab demonstrates inspecting a Podman container IP with:
+
+  ```bash
+  podman inspect --format='{{.NetworkSettings.IPAddress}}' couchdb
+  ```
+
+  Then configure the host as `http://<IP>:5984`. Container IP addresses can change, so a shared Compose/Podman network and service/container hostname are preferable when available.
+
+  <img src="./images/image-42.png" alt="CouchDB host" width="400"/>
+
+**Important networking distinction:** `http://couchdb:5984` is for containers sharing the Compose network. From your host browser, use `http://localhost:5984`. For IBM Cloudant, use the HTTPS URL supplied by IBM; do not replace it with a local hostname or an `http://` URL.
+
+After configuring the node, click **Done**, deploy the flow and check the node's status.
+
+<img src="./images/image-27.png" alt="validate configuration" width="400"/>
 <img src="./images/image-28.png" alt="node-red deploy" width="300"/>
 
-**Insert JSON Data from your IoT device**
+#### Test document insertion
 
-Test (push Inject node or wait if your inject node is configured to inject every x seconds.  Your iotdata node (Cloudant in should be “connected” to the cloudant cloud service as shown below: 
+Trigger the Inject node or wait for the next sensor message. Confirm that the Cloudant OUT node reports a successful connection/write:
 
-![alt text](./images/image-29.png)
+![Cloudant out connected](./images/image-29.png)
 
-Check on your Cloudant service or with CouchDB locally using http://localhost:5984/_utils/#/ that you inserted your IoT document in the iotdb database.
+Then open the Cloudant dashboard (or local CouchDB Fauxton at [http://localhost:5984/_utils](http://localhost:5984/_utils)) and verify that a document has appeared in the `iotdb` database.
 
-![alt text](./images/image-44.png)
+![Document in iotdb](./images/image-44.png)
 
-## Step 4 – Store IoT Data in InfluxDB 
+### 4.4 Insert an enriched event
 
-**CouchDB** is a NoSQL database that can be used to store all kinds of data, **[InfluxDB](https://github.com/influxdata/influxdb)** is a time series database (TSDB) built to collect, process, transform, and store event and time series data. Even if time series data can be stored in classic NoSQL (key-value store, or Document store like CouchDB) or even relational database systems, **TSDB** like **Prometheus** or **InfluxDB** are convenient when you want to store time series for performance and scalability reasons, the big data challenges that we must face in the IoT and generative AI era.
+Route a copy of the incoming MQTT message to a Function node, then to the CouchDB/Cloudant output node.
 
-In a time series database, data points typically consist of successive measurements made from the same source and are used to track changes over time. Examples of time series data include:
+For a simple first test, create a JSON document in the Function node:
 
-   - Industrial sensor data,  **our use case here!**
-   - Server performance metrics
-   - Heartbeats per minute
-   - Rainfall measurements
-   - Stock prices
-
-Before you get started using InfluxDB, it’s important to understand how time series data is organized and stored in InfluxDB and some key definitions that are used throughout this documentation.
-Data organization
-
-The InfluxDB data model organizes time series data into buckets and measurements. A bucket can contain multiple measurements. Measurements contain multiple tags and fields.
-- `Bucket`: Named location where time series data is stored. A bucket can contain multiple measurements.
-- `Measurement`: Logical grouping for time series data. All points in a given measurement should have the same tags. A measurement contains multiple tags and fields.
-- `Tags`: Key-value pairs with values that differ, but do not change often. Tags are meant for storing metadata for each point–for example, something to identify the source of the data like host, location, station, etc.
-- `Fields`: Key-value pairs with values that change over time–for example: temperature, pressure, stock price, etc.
-- `Timestamp`: Timestamp associated with the data. When stored on disk and queried, all data is ordered by time.
-
-To interact with InfluxDB in this lab, we'll use Node-RED specific node that uses HTTP API to interact with the database, as well as the InfluxDB web User Interface (UI). 
-
-**Local Installation**
-```bash
-# Via Docker or podman
-docker run -d -p 8086:8086 --name influxdb influxdb:2.7
-```
-Interface: http://localhost:8086
-Configure: Organization, Bucket (iotbucket), Token.
-
-![alt text](./images/image-43.png)
-
-**Cloud Alternative**
-Create an InfluxDB Cloud account https://cloud2.influxdata.com/signup
-Create a bucket + generate a token.
-
-**Node-RED Connection to InfluxDB**
-1. Install node-red-contrib-influxdb (Menu > Manage Palette > Install node)
-![alt text](./images/image-45.png)
-2. Add an influxdb out node to your flow
-
-![alt text](./images/image-48.png)
-3. Configure the node as shown below
-
-<img src="./images/image-51.png" alt="influx nodered" width="400"/>
-
-<img src="./images/image-47.png" alt="cloudant out" width="400"/>
-
- where the IP address above corresponds to the container ip address.
- ```bash
- podman inspect --format='{{.NetworkSettings.IPAddress}}' influxdb
- 10.88.0.14
- ```
- Your can also use the container name if using docker-compose and a network, as previously. In that case, use `https://influxdb:8086`
-
-**Data Insertion**
-
-Let's use InfluxDB to store our iot time series data from the sensors. Connect the `MQTT in` node (Subscribe) to a new `function` node, and this `function` node to the `Influx DB Out` node 
-<img src="./images/image-49.png" alt="insert influx" width="400"/>
-
-Copy and paste the javascript below in the `function`node: 
 ```javascript
-var json = msg.payload.d;
-msg.payload = [ json,
-{
-    tag1: "sensor1",
-    tag2: "device2"
-}];
+const data = msg.payload;
+
+msg.payload = {
+    type: "sensor_measurement",
+    deviceId: data.deviceId || "machine-01",
+    timestamp: data.timestamp || new Date().toISOString(),
+    location: "factory-zone-a",
+    measurements: {
+        temp: data.temp,
+        humidity: data.humidity,
+        objectTemp: data.objectTemp
+    }
+};
 
 return msg;
 ```
-**Check your time series data with a simple Flux Query**
-Use this Flux script in the Data Explorer UI to visualize your IoT time series. You can either copy/paste the script in Script mode or use the script editor, as shown in the screenshot below.
+
+Configure the output node to write to the `iotdb` database. Node configuration and document-ID behavior can vary by node package; follow the node's configuration panel and check its status after deployment.
+
+Trigger the Inject node or wait for the next MQTT message. Open Fauxton and verify that documents are being created in `iotdb`.
+
+### 4.5 CouchDB questions
+
+1. Why is a JSON document useful for storing an enriched event?
+2. What is the difference between a sensor measurement and an alert document?
+3. Which fields would you add to help identify the machine, its location and the event severity?
+4. How would you retrieve all alert documents for `machine-01`?
+5. Why might CouchDB be a better fit for enriched event records than for every high-frequency sensor measurement?
+
+## 5. Store time-series measurements in InfluxDB
+
+### 5.1 Why a time-series database?
+
+A time series is a sequence of measurements associated with timestamps. Examples include industrial sensor readings, server metrics, rainfall and stock prices.
+
+InfluxDB is designed for storing and querying time-series data. In this lab, it will store the numerical sensor measurements over time.
+
+For the InfluxDB 2.x data model used in this lab:
+
+- **Bucket:** named location where time-series data is stored.
+- **Measurement:** logical grouping of related points, for example `iot_sensors`.
+- **Tags:** metadata that is useful for filtering and grouping, such as `deviceId` or `location`.
+- **Fields:** values that change over time, such as temperature and humidity.
+- **Timestamp:** time associated with the measurement.
+
+A useful rule of thumb is to use tags for relatively stable identifying metadata and fields for measured values. Avoid putting highly variable or unique values (such as a unique event ID) into tags, because excessive tag cardinality can affect performance.
+
+### 5.2 Install and configure InfluxDB
+
+The supplied Compose environment preconfigures InfluxDB 2.x with:
+
+- Organization: `bigdata-org`
+- Bucket: `iot`
+- Token: the lab token configured in the environment
+
+Open http://localhost:8086.
+
+If you are not using Compose, start InfluxDB 2.7 locally:
+
+```bash
+docker run -d \
+  -p 8086:8086 \
+  --name influxdb \
+  influxdb:2.7
+```
+
+Open http://localhost:8086 and complete the initial setup. Create an organization named `bigdata-org`, a bucket named `iot`, and an API token with the permissions required for the lab. Keep the token private.
+
+![InfluxDB setup](./images/image-43.png)
+
+> This exercise uses **InfluxDB 2.x and Flux**. Do not assume that instructions or query examples for other InfluxDB major versions are interchangeable.
+
+### 5.3 Connect Node-RED to InfluxDB
+
+The supplied Compose-based Node-RED image includes `node-red-contrib-influxdb`. Otherwise, install it through **Manage palette**.
+
+![Install node-red-contrib-influxdb](./images/image-45.png)
+
+1. Add an **InfluxDB Out** node.
+
+   ![InfluxDB out node](./images/image-48.png)
+2. Configure the connection:
+   - Compose hostname: `influxdb`
+   - Port: `8086`
+   - Organization: `bigdata-org`
+   - Bucket/database setting: `iot`, according to the node configuration
+   - Token: your lab token
+3. Select the appropriate InfluxDB version in the node configuration.
+
+   <img src="./images/image-51.png" alt="influx nodered" width="400"/>
+
+   <img src="./images/image-47.png" alt="influx server" width="400"/>
+
+When Node-RED and InfluxDB run in separate containers, ensure that they share a network. Use `http://influxdb:8086` only when `influxdb` is a resolvable service name on that shared network.
+
+### 5.4 Insert measurements
+
+Connect the MQTT In node to a Function node, then connect the Function node to the InfluxDB Out node.
+
+<img src="./images/image-49.png" alt="insert influx" width="400"/>
+
+The InfluxDB output node used in the supplied flow ([`flows_final.json`](./flows_final.json)) expects a payload containing fields and tags. Use the following example, and check that the measurement name in the node configuration is `iot_sensors`:
+
+```javascript
+const data = msg.payload;
+
+const fields = {
+    temp: Number(data.temp),
+    humidity: Number(data.humidity),
+    objectTemp: Number(data.objectTemp)
+};
+
+const tags = {
+    deviceId: data.deviceId || "machine-01",
+    location: "factory-zone-a"
+};
+
+msg.payload = [fields, tags];
+return msg;
+```
+
+The InfluxDB node should write the point using the current timestamp if no timestamp is supplied by the node's configured input format. If you want to preserve the sensor's event timestamp, configure the node to accept it and verify the resulting timestamps in the Data Explorer. Do not silently substitute processing time for event time when analyzing delayed or out-of-order messages.
+
+Deploy the flow and verify that points are being written.
+
+### 5.5 Query the measurements with Flux
+
+Open the InfluxDB Data Explorer and use Script mode. The following query assumes that the measurement is named `iot_sensors` and that the tags are `deviceId` and `location`:
+
 ```flux
 from(bucket: "iot")
   |> range(start: -1d, stop: now())
   |> filter(fn: (r) => r["_measurement"] == "iot_sensors")
-  |> filter(fn: (r) => r["_field"] == "humidity" or r["_field"] == "objectTemp" or r["_field"] == "temp")
-  |> filter(fn: (r) => r["tag1"] == "sensor1")
-  |> filter(fn: (r) => r["tag2"] == "device2")
+  |> filter(fn: (r) =>
+      r["_field"] == "humidity" or
+      r["_field"] == "objectTemp" or
+      r["_field"] == "temp")
+  |> filter(fn: (r) => r["deviceId"] == "machine-01")
+  |> filter(fn: (r) => r["location"] == "factory-zone-a")
 ```
-![alt text](./images/image-50.png)
 
-Flux is a functional scripting language designed to query and process data from InfluxDB. This kind of Flux query can then be used to collect, aggregate, visualize time series. Optionnaly, you can use a `InfluxDB in` node to read the database: 
-![alt text](./images/image-52.png)
-Function Node: 
+The supplied [`flows_final.json`](./flows_final.json) writes these same tags (`deviceId` and `location`). Make sure that the tags in the query match the tags written by your own Function node.
+
+![Flux query in the Data Explorer](./images/image-50.png)
+
+You can also use an InfluxDB In node in Node-RED to read data back from the database.
+
+![InfluxDB in node](./images/image-52.png)
+
+### 5.6 InfluxDB questions
+
+1. What is the difference between a tag and a field?
+2. Why is a timestamp essential for time-series data?
+3. How would you calculate the average temperature over five-minute windows?
+4. What could happen if you use a unique tag value for every measurement?
+5. Why is InfluxDB useful for historical sensor analysis?
+
+## 6. Implement condition-based rules and build a live dashboard
+
+A condition-based rule evaluates incoming measurements and generates an event when a threshold is crossed. You do not need to build one from scratch: the flow you imported in Section 3.3 ([`flow1.json`](./flow1.json)) already contains a temperature rule. This section examines it, tests it, and then extends it so that alerts are stored in CouchDB.
+
+### 6.1 Use and extend the temperature rule
+
+#### The rule already in your flow
+
+The imported flow contains the following nodes:
+
+| Node | Type | Role |
+|---|---|---|
+| `mqtt in` | MQTT In | Receives the sensor message |
+| `temp` | Function | Extracts the temperature and keeps the full reading: `{ payload: msg.payload.temp, topic: 'Temperature', measurements: msg.payload }` |
+| `temp thresh` | Switch | Tests `msg.payload`: output 1 if `<= 40`, output 2 if `> 40` |
+| `safe` | Template | Output 1: `Temperature(<value>) within safe limits` |
+| `danger` | Template | Output 2: `Temperature (<value>) critical` |
+| `cpustatus` | Debug | Displays the result of either branch |
+
+```mermaid
+flowchart LR
+    A[mqtt in] --> B[temp]
+    B --> C{temp thresh}
+    C -->|"<= 40"| D[safe]
+    C -->|"> 40"| E[danger]
+    D --> F[cpustatus]
+    E --> F
+```
+
+> **Message schema:** the supplied flows use the flat payload published in Section 3.1 (`{ deviceId, timestamp, temp, humidity, objectTemp }`) on the topic `iot/YOURNAME/telemetry`. The `temp` function therefore reads `msg.payload.temp` and keeps the whole reading in `msg.measurements`, which the alert document below uses.
+
+Open the `temp thresh` node and check the two rules. The switch uses numeric comparison on `msg.payload`, which is the temperature set by the `temp` function.
+
+#### Test the rule
+
+1. Deploy the flow and open the Debug panel.
+2. Publish a message with a temperature of 28, as in Section 3.1. The `cpustatus` node should display `Temperature(28) within safe limits`.
+3. Publish a message with a temperature above 40 (for example, change `temp: 28` to `temp: 45` in the publisher). The `cpustatus` node should display `Temperature (45) critical`.
+
+> The simulator in [`simulator_flow1.json`](./simulator_flow1.json) generates temperatures between 20 and 35 °C, so it never exceeds 40 °C. To see `critical` messages from a simulator, use the generator in [`flows_final.json`](./flows_final.json) (0 to 99 °C), or change the range in your own Function node.
+
+
+#### Store the alerts in CouchDB
+
+At the moment the rule only writes a message to the Debug panel. To keep a record of the alerts, extend the flow:
+
+1. Add a **Function** node named `alert document` and connect it to **output 2** of `temp thresh` (the `> 40` branch). Connect it directly to the switch, not to the `danger` template: the template replaces `msg.payload` with text and the temperature would be lost.
+2. Connect `alert document` to the **Cloudant OUT** node that you configured for `iotdb` in Section 4.3, or add a new one.
+3. Use the following code in `alert document`. It relies on `msg.payload` (the temperature) and `msg.measurements` set by the `temp` function:
+
 ```javascript
-msg.query = 'from(bucket: "iot")|> range(start: -1d, stop: now())|> filter(fn: (r) => r["_measurement"] == "iot_sensors")|> filter(fn: (r) => r["_field"] == "humidity" or r["_field"] == "objectTemp" or r["_field"] == "temp")|> filter(fn: (r) => r["tag1"] == "sensor1")|> filter(fn: (r) => r["tag2"] == "device2")|> yield(name: "mean")';
+const m = msg.measurements || {};
+
+msg.payload = {
+    type: "temperature_alert",
+    deviceId: m.deviceId || "machine-01",
+    timestamp: m.timestamp || new Date().toISOString(),
+    location: "factory-zone-a",
+    measurements: {
+        temp: Number(msg.payload),
+        humidity: Number(m.humidity),
+        objectTemp: Number(m.objectTemp)
+    },
+    threshold: 40,
+    severity: "warning",
+    status: "open"
+};
+
 return msg;
-````
+```
 
-## Step 5 – Create a Dashboard in Node-RED
+4. Deploy the flow, publish a temperature above 40, and verify in Fauxton that a document with `"type": "temperature_alert"` appears in `iotdb`. Publish a temperature of 28 and verify that **no** alert document is created.
 
-**Install node-red-dashboard.**
-In the next section, we’ll need additional nodes that are not pre-installed in the Node-RED node palette. Node-RED provides the palette manager feature that allows you to install additional nodes directly from the browser-based editor. 
+> This is a simple threshold rule, not a complete predictive-maintenance system. Real systems often need persistence over time, hysteresis, multiple signals and domain-specific validation to avoid excessive or misleading alerts.
 
-__ 1.	At the top right-hand side of the page, click the ‘burger’ menu, and manage palette, type `@flowfuse/node-red-dashboardd`, click install
+### 6.2 Install Node-RED Dashboard
 
+The lab uses **FlowFuse Node-RED Dashboard** (`@flowfuse/node-red-dashboard`), also known as Dashboard 2.0. It is different from the older `node-red-dashboard` package.
 
-<img src="./images/image-11.png" alt="install node" width="400"/>
+The supplied Compose image already includes it. Otherwise:
 
+1. Open the Node-RED menu.
+2. Select **Manage palette**.
+3. Search for `@flowfuse/node-red-dashboard`.
+4. Install it.
 
-__ 2.	Note the additional dashboard nodes on the palette, in the `dashboard` category: 
+   <img src="./images/image-11.png" alt="install node" width="400"/>
+
+The dashboard nodes will appear in the palette, and a Dashboard section will be available in the editor.
 
 <img src="./images/image-12.png" alt="dashboard" width="200"/>
 
-__ 3.	Note also that there is a new dashboard tab in the right-hand sidebar:
+![Dashboard sidebar](./images/image-13.png)
 
-![alt text](./images/image-13.png)
+### 6.3 Create the dashboard
 
-**Create a simple Node-RED Dashboard**
-__ 1.	In the current Node-RED tab, import the file named [flow2.json](./flow2.json) 
-Menu > Import > Clipboard. 
+1. Import [`flow2.json`](./flow2.json).
 
-![alt text](./images/image-14.png)
+   ![Import flow2.json](./images/image-14.png)
+2. Place the imported nodes on the workspace.
 
-__ 2.	Click on workspace to paste new nodes.
+   ![Imported dashboard nodes](./images/image-15.png)
 
-![alt text](./images/image-15.png)
+3. Connect the dashboard nodes to the relevant incoming sensor values:
+   - Temperature gauge to `temp`.
+   - Humidity display to `humidity`.
+   - Object temperature display to `objectTemp`.
+   - Chart to the temperature stream.
 
-__ 3.	Connect new nodes to existing flow
-1.	Temperature to temp
-2.	Humidity to mqtt  In
-3.	Object Temperature to mqtt  In
-4.	chart to temp
+   ![Connected dashboard nodes](./images/image-16.png)
+4. Deploy the flow.
+5. Open the Dashboard link from the Dashboard sidebar. In the supplied setup, the URL is typically http://localhost:1880/dashboard.
 
-![alt text](./images/image-16.png)
+   ![Open dashboard](./images/image-30.png)
 
-__ 4.	Deploy the flow: Deploy
+   ![Dashboard](./images/image-31.png)
+6. Customize titles, labels, units and layout.
 
-__ 5.	Customize your dashboard using Dashboard tab
-- Theme: use Dark style:
-![alt text](./images/image-32.png)
+   Example: select the Dark theme in the Dashboard sidebar.
 
-- Change various things like titles, etc.
+   ![Dashboard theme](./images/image-32.png)
 
-3. Deploy and open your dashboard URL : http://localhost:1880/dashboard or from the 'Open Dashboard' link from the `dashboard`panel
+The supplied final flow is available as [`flows_final.json`](./flows_final.json). Before deploying it, replace `YOURNAME` in all MQTT topics (`iot/YOURNAME/telemetry`) with your own identifier and verify the broker configuration. The same applies to `flow1.json` and `simulator_flow1.json`.
 
-![alt text](./images/image-30.png)
+![Final flow](./images/image-40.png)
 
-![alt text](./images/image-31.png)
+### 6.4 Randomize the measurements
 
-4. Randomize the data displayed with a random node. 
-__ 1. In Manage Palette, install node-red-node-random  as shown below: 
+Install `node-red-node-random` if it is not already present. Alternatively, generate random values in a Function node.
 
-![alt text](./images/image-34.png)
+![Install node-red-node-random](./images/image-34.png)
 
-__ 2.	Optional - Add 3 random nodes to your flow as described, replacing the function node in front of  the MQTT out  publish node. 
+For example:
 
-![alt text](./images/image-35.png)
+```javascript
+msg.payload = {
+    deviceId: "machine-01",
+    timestamp: new Date().toISOString(),
+    temp: 20 + Math.random() * 20,
+    humidity: 40 + Math.random() * 40,
+    objectTemp: 18 + Math.random() * 20
+};
 
- onfigure the 3 nodes, Deploy and check your dashboard. 
+return msg;
+```
 
-![alt text](./images/image-36.png)
+Deploy the flow and observe the dashboard. If you use the supplied random nodes, configure each range and connect the outputs to the appropriate message fields.
 
-__4. Optional – Add an UPDATE button to explicitly send messages from sensors to your dashboard as show below
+![Random nodes](./images/image-35.png)
 
-![alt text](./images/image-37.png)
+![Random nodes configuration and dashboard](./images/image-36.png)
 
-![alt text](./images/image-38.png)
+Optional: add a Dashboard button that triggers a measurement manually.
 
-![alt text](./images/image-39.png)
+![Dashboard button](./images/image-37.png)
 
-NB: You’ll find the final flow (JSON file) on the folder shared by your instructor.
+![Button configuration](./images/image-38.png)
 
-![alt text](./images/image-40.png)
+![Button connected to the flow](./images/image-39.png)
 
-## Step 6 – Advanced Visualization with Grafana (optional, local)
+### 6.5 Questions
 
-**Installation**
-````bash
+1. What is the difference between a live dashboard and a historical analysis dashboard?
+2. Why should an alert include context such as device ID, timestamp and location?
+3. What are the limitations of a single fixed temperature threshold?
+4. How could you prevent an alert from being generated repeatedly when the temperature remains above the threshold?
+
+## 7. Advanced visualization with Grafana (recommended extension)
+
+Grafana is used here for historical analysis and more advanced time-series visualization. Node-RED Dashboard is closer to the live IoT application and can include interactive controls; Grafana is particularly useful for querying and comparing historical measurements.
+
+### 7.1 Start Grafana
+
+The supplied Compose environment already includes Grafana. Open:
+
+http://localhost:3000
+
+If you run Grafana separately, you can start a local container:
+
+```bash
 docker run -d -p 3000:3000 --name grafana grafana/grafana
-````
-Interface: http://localhost:3000
+```
 
-**Connect to InfluxDB**
-1. Add a data source: InfluxDB.
+If Grafana and InfluxDB are separate containers, make sure they share a Docker network. The hostname `influxdb` works only when it is resolvable from the Grafana container.
 
-![alt text](./images/image-57.png)
-then *Add data source* , *InfluxDB*
+### 7.2 Add InfluxDB as a data source
 
-2. Configure your datasource 
+1. In Grafana, add a data source and select **InfluxDB**.
 
-Get the IP of your influxDB service as previously done.
-For example, if using a local docker container: 
-````bash
-podman inspect --format='{{.NetworkSettings.IPAddress}}' <containerName>
-````
-Then use this IP in the URL, and specifiy the org & token as shown below.
+   ![Add Grafana data source](./images/image-57.png)
+2. Configure the connection using the InfluxDB 2.x / Flux query option.
+3. Set the URL:
+   - Compose network: `http://influxdb:8086`
+   - Separate local installation: use an address reachable from the Grafana container.
+4. Enter the organization `bigdata-org`, the `iot` bucket and the InfluxDB API token.
 
-http://influxdb:8086 + organization + token 
+   Create a new token from the InfluxDB UI if necessary:
 
-**Create a new token if necessary from the InfluxDB UI:**
+   ![InfluxDB API token](./images/image-53.png)
+5. Save and test the data source.
 
-![alt text](./images/image-53.png)
+   ![Grafana data source](./images/image-55.png)
 
-**Create your datasource:**
+   ![Grafana data source test](./images/image-54.png)
 
-![alt text](./images/image-55.png)
+Do not expose tokens in screenshots or commit them to the repository.
 
-![alt text](./images/image-54.png)
+### 7.3 Create a dashboard
 
-**Create a Dashboard:**
+Create a new dashboard and add panels using the same Flux query as in the InfluxDB Data Explorer. Include at least:
 
-Copy and paste the Flux query used in Node-RED and create your IoT visualization dashboard. Save your Dashboard. Congratulations! 
+- Temperature over time.
+- Humidity over time.
+- Object temperature over time.
+- A useful aggregation, such as average temperature over a selected time interval.
 
-![alt text](./images/image-56.png)
+Save the dashboard.
 
+![Grafana dashboard](./images/image-56.png)
 
-## Step 7 - Machine Learning & Predictive Maintenance with IoT and time series
-### (Advanced, optional)
+### 7.4 Compare the dashboards
 
-In this lab,  we'll be using the open-sourced [IBM Granite](https://www.ibm.com/granite) foundation models for a number of use cases that demonstrates the value of timeseries forecasting and generative AI.
+In your lab notes, explain:
 
-Fit for purpose and open sourced, Granite models are enterprise-ready multimodal models deliver exceptional performance. Granite models can basically run anywhere, in the Cloud or on your laptop, with minimal requirements! 
+- Which dashboard is better suited to live monitoring and interaction?
+- Which is better suited to historical exploration?
+- What additional information can be obtained by aggregating measurements over time?
 
-In this IoT and predictive maintenance context, we'll focus on a timeseries foundation model: Granite Timeseries (TTM). 
+## 8. Data quality and scalability exercises (extension)
 
-Please refer to the following [Granite Time Series Workshop](https://ibm-granite-community.github.io/granite-timeseries-workshop/) for more cool exercises. 
+These exercises connect the implementation to common Big Data and IoT challenges.
 
-In this lab you're going to do:  
-- [Lab 0: Pre-work](https://ibm-granite-community.github.io/granite-timeseries-workshop/pre-work/)
-- [Lab 1: Energy Demand Forecasting - Basic Inference](https://ibm-granite-community.github.io/granite-timeseries-workshop/lab-1/)
+### 8.1 Data quality (about 15 minutes)
 
+Real sensors send bad data. Make your simulator occasionally produce faulty messages, then block them before they reach the databases.
+
+1. In the simulator Function node, add faults, for example:
+
+   ```javascript
+   const r = Math.random();
+   if (r < 0.1) delete msg.payload.temp;        // missing value
+   else if (r < 0.2) msg.payload.temp = -999;   // invalid value
+   else if (r < 0.3) msg.payload.temp = 5000;   // implausible value
+   ```
+
+2. After the `mqtt in` node, add a Function node with two outputs:
+
+   ```javascript
+   const t = msg.payload.temp;
+   if (typeof t !== "number" || t < -20 || t > 80) return [null, msg]; // output 2: rejected
+   return [msg, null];                                                  // output 1: valid
+   ```
+
+3. Connect output 1 to the InfluxDB and CouchDB branches, and output 2 to a Debug node (or a separate CouchDB database) so rejected messages can still be inspected.
+
+**Check:** after two minutes, InfluxDB contains no temperature outside -20 to 80 °C.
+
+*Optional:* also generate a duplicate message and a message with an older timestamp, and detect them (this needs `context` storage of the last message).
+
+Questions:
+
+1. Which validation rules did you implement?
+2. Should invalid data be discarded or kept for troubleshooting? Why?
+3. What is the difference between event time (when the sensor measured) and processing time (when Node-RED handled the message)? Why do out-of-order timestamps matter?
+
+### 8.2 Estimate data volume (about 15 minutes)
+
+`messages per day = sensors × 86,400 ÷ interval in seconds`
+
+Assume an average message size of **200 bytes**. Fill in the cells marked `?`, then multiply the storage by 2 to 3 to account for indexes, tags, replication and metadata.
+
+| Scenario | Messages per day | Raw storage per day |
+|---|---|---|
+| 1 sensor, one message every 5 s | 17,280 | about 3.5 MB |
+| 100 sensors, one message every 1 s | 8,640,000 | ? |
+| 10,000 sensors, one message every 1 s | ? | ? |
+
+Question: which component would break first at 10,000 sensors, and why? Consider the MQTT broker, network bandwidth, Node-RED, database writes, tag cardinality and dashboard queries.
+
+### 8.3 Streaming versus batch processing
+
+Classify each task as primarily streaming or batch-oriented:
+
+| Task | Processing style |
+|---|---|
+| Detect a temperature threshold as a message arrives | Streaming |
+| Generate an alert immediately | ? |
+| Calculate the average temperature for yesterday | Batch / historical query |
+| Compare weekly temperature trends | ? |
+| Forecast future temperature from a prepared historical dataset | Model inference on a time-series window |
+
+Explain why a complete IoT data platform often needs both continuous processing and historical analysis.
+
+## 9. Introduction to time-series forecasting with IBM Granite (optional)
+
+This section (15–20 minutes for this section, plus the time required to complete IBM's workshop) shows how the data produced by your IoT pipeline could feed a **time-series model**. The hands-on part is IBM's own introductory workshop. You do not have to build a forecasting workflow yourself.
+
+![alt text](images/TTS.png)
+
+### 9.1 From IoT monitoring to forecasting
+
+In the previous sections, you built an IoT pipeline to monitor an industrial machine:
+
+- Node-RED generates and processes sensor measurements.
+- MQTT transports the measurements.
+- InfluxDB stores the historical temperature readings.
+- Node-RED and Grafana display the measurements.
+
+So far, you have mainly monitored the machine's **current and past behavior**. But imagine that you could also answer this question:
+
+**What will the machine's temperature be in the next few minutes?**
+
+This is the purpose of *time-series forecasting*: using historical measurements to estimate future values. For example:
+
+| IoT monitoring | Time-series forecasting |
+|---|---|
+| Current temperature is 42 °C | Temperature is expected to reach 45 °C |
+| Temperature exceeded 40 °C | Temperature is expected to keep increasing |
+| Generate an alert after crossing a threshold | Potentially warn an operator before the threshold is reached |
+
+Forecasting can therefore complement the threshold-based rules you implemented in Section 6. Note that forecasting is not the same as anomaly detection: forecasting predicts future values, while anomaly detection identifies observations that differ from expected behavior.
+
+### 9.2 What is IBM Granite Time Series?
+
+[IBM Granite Time Series](https://www.ibm.com/granite) includes pre-trained models designed to analyze numerical time-series data. One of them is **Granite TTM (TinyTimeMixer)**.
+
+Unlike a traditional language model (LLM), TTM does not generate text. It takes historical numerical measurements as input and predicts future values. It belongs to the family of *time-series foundation models*: a pre-trained model can forecast without having to be trained from scratch for every machine, and TTM is small enough to run on a laptop CPU.
+
+### 9.3 How does this connect to our IoT architecture?
+
+```mermaid
+flowchart TB
+    A["Virtual machine"] --> B["MQTT"]
+    B --> C["Node-RED"]
+    C --> D[("InfluxDB")]
+    D -->|"Historical sensor measurements"| E["Time-series dataset"]
+    E --> F["IBM Granite TTM"]
+    F --> G["Future temperature forecast"]
+```
+
+Node-RED and InfluxDB are responsible for collecting and storing the data. Granite TTM is an additional analysis component that can use this historical data to make predictions.
+
+The important idea is that **the same type of sensor data you have collected can be used by a forecasting model**.
+
+### 9.4 Hands-on exercise: discover Granite TTM
+
+Now that you understand the connection between IoT data and time-series forecasting, explore IBM's introductory workshop:
+
+[**IBM Granite Time Series Workshop – Lab 1: Energy Demand Forecasting – Basic Inference**](https://ibm-granite-community.github.io/granite-timeseries-workshop/lab-1/)
+
+This exercise introduces the basic use of a pre-trained Granite TTM model through a Jupyter notebook. Follow the workshop's instructions:
+
+1. Open the Lab 1 page.
+2. Follow the [workshop pre-work](https://ibm-granite-community.github.io/granite-timeseries-workshop/pre-work/) to prepare the environment, either locally (Python 3.11 or 3.12) or remotely on Google Colab, which needs a Google account.
+3. Open and run the notebook described in Lab 1.
+4. Observe the historical energy-demand data and the forecast generated by Granite TTM.
+5. Identify the historical measurements provided to the model and the future values it predicts.
+
+> **This is a separate exercise, not a continuation of your lab.** IBM's Lab 1 uses an hourly **electricity-demand dataset from Spain**, downloaded by the notebook itself. It does not read the data stored in your InfluxDB. The objective here is to understand how forecasting works, not to rebuild the IoT pipeline.
+
+The installation and the model download need an internet connection. Model names, library versions and hardware requirements evolve: follow the workshop's current instructions.
+
+### 9.5 Connect the workshop to our industrial IoT scenario
+
+After completing the IBM exercise, answer these questions in your lab notes:
+
+1. What is the difference between monitoring a sensor's current temperature and forecasting its future temperature?
+2. What historical information does a time-series model need to make a prediction?
+3. What steps would be needed to adapt our InfluxDB temperature measurements for use with a time-series forecasting model such as Granite TTM?
+   - **Regularize time intervals:** Aggregate raw InfluxDB points into a strictly uniform time grid (e.g., using `aggregateWindow(every: 1s, fn: mean)` in Flux) to eliminate network jitter.
+   - **Pivot and reshape:** Transform InfluxDB's tall key-value schema into a tabular format (a timestamp column and a `temp` column).
+   - **Handle missing values:** Impute any communication dropouts (e.g., forward-fill or linear interpolation), as models require contiguous numerical inputs.
+   - **Supply sufficient context history:** Ensure at least 512 consecutive points are available (the context length required by Granite TTM `512-96` to forecast 96 future points).
+   - **Ensure physical dynamics:** Use signals with underlying periodicity or trends rather than pure random noise.
+   *(For a complete hands-on guide and notebook, see [`advanced/granite-ttm-on-your-data`](./advanced/granite-ttm-on-your-data/README.md).)*
+4. Could a forecast help an engineer detect a potential machine problem before the temperature reaches the 40 °C threshold?
+5. Where would you place a forecasting component in the architecture of our IoT application?
+
+A forecast alone does not establish that a machine will fail. Real predictive maintenance requires appropriate signals, domain knowledge, validation and a careful assessment of false alarms and missed failures.
+
+**Takeaway:** MQTT, Node-RED and InfluxDB provide the data pipeline. Granite TTM adds a forecasting capability on top of the historical data. Together, these technologies illustrate how an IoT application can evolve from simple monitoring towards predictive maintenance.
+
+*Optional further reading:* [Lab 2: Preprocessing and Performance Evaluation](https://ibm-granite-community.github.io/granite-timeseries-workshop/lab-2/) of the same workshop.
+
+## 10. Going further: streamhouse and event-driven architectures (optional reading)
+
+In this lab, your pipeline stores events first and queries or analyzes them afterwards (batch processing). In modern industrial architectures, models and stream processors can also run **directly inside the data stream** as events arrive in real time.
+
+If you are interested in exploring how IoT pipelines scale to distributed streaming platforms (such as Apache Kafka and Apache Flink) and how streamhouse architectures unify streaming with data lakes, see:
+
+- [`advanced/streamhouse`](./advanced/streamhouse/README.md): an optional reading note comparing MQTT and Kafka, and mapping this lab's components to a streamhouse architecture.
+- Confluent course: [Building a Streamhouse](https://developer.confluent.io/courses/streamhouse/intro/)
+- Confluent blog: [Managed Model Inference Brings AI into Real-Time Data Streams](https://www.confluent.io/blog/managed-model-inference/)
+
+## 11. Troubleshooting
+
+| Symptom | Things to check |
+|---|---|
+| Node-RED editor does not open | Is the container running? Is port `1880` already in use? Check `docker compose ps` and logs. |
+| MQTT messages are not received | Check that publisher and subscriber use the same broker, port and exact topic. Check the MQTT node status. |
+| MQTT messages from another student appear | The public broker is shared. Use a unique topic containing your identifier. |
+
+When troubleshooting, inspect the Node-RED Debug sidebar and the logs for the relevant container:
+
+```bash
+docker compose logs -f nodered
+docker compose logs -f influxdb
+docker compose logs -f couchdb
+docker compose logs -f grafana
+```
+
+---
+
+## Appendix: notes for instructors
+
+- The recommended route is the supplied Compose environment. Native and cloud alternatives are useful extensions but increase setup variability.
+- The public MQTT broker is suitable only for non-sensitive demonstrations.
+- The lab uses InfluxDB 2.x / Flux examples. Pin and test the versions of the containers and Node-RED palette packages.
+- Section 9 is a short introduction that sends students to IBM's Granite Time Series Workshop (Lab 1, electricity-demand data). It needs an internet connection and either Python 3.11/3.12 or a Google account for Colab. For a stronger integration exercise using the students' own InfluxDB data, see [`advanced/granite-ttm-on-your-data`](./advanced/granite-ttm-on-your-data/README.md).

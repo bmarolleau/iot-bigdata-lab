@@ -15,7 +15,7 @@
         "title": "temperature",
         "alwaysShowTitle": false,
         "floatingTitlePosition": "top-left",
-        "units": "units",
+        "units": "°C",
         "icon": "",
         "prefix": "",
         "suffix": "",
@@ -27,13 +27,13 @@
                 "textType": "label"
             },
             {
-                "from": "4",
+                "from": "30",
                 "color": "#ffc800",
                 "text": "",
                 "textType": "label"
             },
             {
-                "from": "7",
+                "from": "40",
                 "color": "#ea5353",
                 "text": "",
                 "textType": "label"
@@ -69,7 +69,7 @@
         "title": "humidity",
         "alwaysShowTitle": false,
         "floatingTitlePosition": "top-left",
-        "units": "units",
+        "units": "%",
         "icon": "",
         "prefix": "",
         "suffix": "",
@@ -81,13 +81,13 @@
                 "textType": "label"
             },
             {
-                "from": "4",
+                "from": "60",
                 "color": "#ffc800",
                 "text": "",
                 "textType": "label"
             },
             {
-                "from": "7",
+                "from": "80",
                 "color": "#ea5353",
                 "text": "",
                 "textType": "label"
@@ -185,7 +185,7 @@
         "title": "object temperature",
         "alwaysShowTitle": false,
         "floatingTitlePosition": "top-left",
-        "units": "units",
+        "units": "°C",
         "icon": "",
         "prefix": "",
         "suffix": "",
@@ -197,13 +197,13 @@
                 "textType": "label"
             },
             {
-                "from": "4",
+                "from": "30",
                 "color": "#ffc800",
                 "text": "",
                 "textType": "label"
             },
             {
-                "from": "7",
+                "from": "40",
                 "color": "#ea5353",
                 "text": "",
                 "textType": "label"
@@ -228,7 +228,7 @@
         "type": "function",
         "z": "f6f2187d.f17ca8",
         "name": "Object Temperature",
-        "func": "return{payload:msg.payload.d.objectTemp,topic:'Object temperature'};",
+        "func": "return { payload: msg.payload.objectTemp, topic: 'Object temperature' };",
         "outputs": 1,
         "noerr": 0,
         "x": 310,
@@ -244,8 +244,8 @@
         "id": "ab3c1e92.dc32d",
         "type": "function",
         "z": "f6f2187d.f17ca8",
-        "name": "﻿﻿Humidity",
-        "func": "return{payload:msg.payload.d.humidity,topic:'Humidity'};",
+        "name": "Humidity",
+        "func": "return { payload: msg.payload.humidity, topic: 'Humidity' };",
         "outputs": 1,
         "timeout": "",
         "noerr": 0,
