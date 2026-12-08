@@ -277,7 +277,9 @@ Configure the broker:
 - Port: `1883`
 - Connection: unencrypted MQTT for this introductory exercise
 
-> **Public broker warning:** `test.mosquitto.org` is a public educational broker. Other users may publish to or subscribe to topics. Use a unique topic and never publish personal, confidential or sensitive information. This is not a production configuration.
+> **Public broker warning:** `test.mosquitto.org` is a public educational broker. Other users may publish to or subscribe to topics. Use a unique topic and never publish personal, confidential or sensitive information. This is not a production configuration. 
+
+> **If using MQTT over Websocket :** with `test.mosquitto.org` , user Server:  `ws://test.mosquitto.org:8080/mqtt`
 
 Deploy the flow. Check the Debug panel and verify that messages are published every five seconds.
 
